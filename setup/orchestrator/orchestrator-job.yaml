@@ -76,6 +76,10 @@ spec:
             - { name: OPENSEARCH_STORAGE_CLASS, value: "${OPENSEARCH_STORAGE_CLASS}" }
             # dbos.sh
             - { name: POSTGRES_IMAGE, value: "${POSTGRES_IMAGE}" }
+            # durable-nats.sh
+            - { name: NATS_IMAGE, value: "${NATS_IMAGE}" }
+            - { name: NATS_BOX_IMAGE, value: "${NATS_BOX_IMAGE}" }
+            - { name: DURABLE_NATS_IMAGE, value: "${DURABLE_NATS_IMAGE}" }
           resources:
             requests: { cpu: 500m, memory: 512Mi }
             # the outcome analysis of an asynchronous run holds its request logs in memory: about 3.2 GB for

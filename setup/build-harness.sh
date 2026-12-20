@@ -11,4 +11,5 @@ exec bash "$HERE/build-image.sh" "${1:?harness repository}" "$HERE/harness" \
   --build-context "restate=$ROOT/restate/setup" \
   --build-context "temporal=$ROOT/temporal/setup" \
   --build-context "dbos=$ROOT/dbos/setup" \
+  --build-context "durable-nats=$ROOT/durable-nats/setup" \
   --build-context "fault=$HERE/fault"

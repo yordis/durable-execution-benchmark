@@ -67,13 +67,13 @@ variable "addon_versions" {
 }
 
 variable "stacks" {
-  description = "Systems under test, each on its own server, apps and loadgen node groups (SETUP.md §4): stack -> storage profile. Stacks: restate, dbos, temporal, temporal-6n (Temporal's 6-node layout). Profiles: local (c8gd.4xlarge with NVMe), ebs (c8g.4xlarge with gp3). {} keeps only the infra nodes (to save cost between runs)"
+  description = "Systems under test, each on its own server, apps and loadgen node groups (SETUP.md §4): stack -> storage profile. Stacks: restate, dbos, durable-nats, temporal, temporal-6n (Temporal's 6-node layout). Profiles: local (c8gd.4xlarge with NVMe), ebs (c8g.4xlarge with gp3). {} keeps only the infra nodes (to save cost between runs)"
   type        = map(string)
   default     = {}
 
   validation {
-    condition     = alltrue([for s in keys(var.stacks) : contains(["restate", "dbos", "temporal", "temporal-6n"], s)])
-    error_message = "stacks: keys must be restate, dbos, temporal or temporal-6n."
+    condition     = alltrue([for s in keys(var.stacks) : contains(["restate", "dbos", "durable-nats", "temporal", "temporal-6n"], s)])
+    error_message = "stacks: keys must be restate, dbos, durable-nats, temporal or temporal-6n."
   }
 
   validation {

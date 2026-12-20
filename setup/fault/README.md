@@ -17,7 +17,7 @@ kubectl -n bench exec <agent pod on the app pod's node> -- /bench/setup/fault/ki
 ```
 
 - Finds the container's cgroup in the host's cgroup tree and writes `cgroup.kill`, which SIGKILLs every process in it in one step. There is no graceful stop, so both Node.js processes of the pod die together. Without `cgroup.kill` (kernel < 5.14) it SIGKILLs each process in `cgroup.procs`.
-- Kubernetes restarts the container in the same pod, so the pod keeps its name (DBOS needs it for its executor ID).
+- Kubernetes restarts the container in the same pod, so the pod keeps its name (DBOS needs it for its executor ID, and durable-nats keeps its pod name for the same reason as a StatefulSet).
 - Prints one JSON line: node, container, cgroup, the PIDs killed, the method, the time of the kill (UTC), and the processes left after 5 s (0 when it worked; the exit code is then 0).
 
 ## F2: node outage

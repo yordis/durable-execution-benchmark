@@ -1,0 +1,8 @@
+node_modules
+dist
+*.log
+*.tsbuildinfo
+.DS_Store
+# SDK tarball, built by the Dockerfile or by hand (README)
+vendor/
+package-lock.json

@@ -1,4 +1,4 @@
-// Command loadgen drives the benchmark workloads of WORKLOAD.md against Restate, Temporal or DBOS.
+// Command loadgen drives the benchmark workloads of WORKLOAD.md against Restate, Temporal, DBOS or durable-nats.
 //
 //	loadgen run     --system S --workload W [flags]   run a workload, open loop, and write results
 //	loadgen preload --system S [--part k/n]           A1: create the entities (not timed)
@@ -63,6 +63,8 @@ func newTarget(ctx context.Context, c *Config) (Target, error) {
 		return newTemporalTarget(c)
 	case "dbos":
 		return newDBOSTarget(ctx, c)
+	case "durable-nats":
+		return newDurableNATSTarget(ctx, c)
 	}
 	return nil, fmt.Errorf("unknown system %q", c.System)
 }

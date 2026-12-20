@@ -30,7 +30,7 @@ membership), so it can be published as it is. Every entry carries the date of it
 """
 import argparse, csv, datetime, glob, json, os, re, sys
 
-ORDER = ['restate', 'dbos', 'temporal', 'temporal-6n']
+ORDER = ['restate', 'dbos', 'durable-nats', 'temporal', 'temporal-6n']
 WLS = ['w1a', 'w1b', 'w2a', 'w2b', 'w3a', 'w3b', 'w4', 'a1']
 TESTS = ['s2', 's3', 's4', 'f1a', 'f1b', 'f2a', 'f2b']
 # test key -> (workload, run directory); the other tests: any workload directory, run directory = key

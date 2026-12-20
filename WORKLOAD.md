@@ -7,7 +7,7 @@ The benchmark scenarios represent different real-world usage patterns. Additiona
 The workloads will evolve over time and we plan to rerun them occasionally, as new versions of the systems get released.
 
 Other files:
-- **How each system implements the definition:** `restate/WORKLOAD_RESTATE.md`, `temporal/WORKLOAD_TEMPORAL.md` and `dbos/WORKLOAD_DBOS.md`. To add a system, give it a directory of its own, as in §2.4.
+- **How each system implements the definition:** `restate/WORKLOAD_RESTATE.md`, `temporal/WORKLOAD_TEMPORAL.md`, `dbos/WORKLOAD_DBOS.md` and `durable-nats/WORKLOAD_DURABLE_NATS.md`. To add a system, give it a directory of its own, as in §2.4.
 - **Topology rules, nodes, storage profiles, run mode and parity rules:** `SETUP.md`.
 - **Results of the latest benchmark run:** `RESULTS.md`.
 

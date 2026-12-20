@@ -77,6 +77,7 @@ function shapePath(shape, x, y, r) {
     case "square": { const a = r * 0.9; return `M${x - a},${y - a}h${2 * a}v${2 * a}h${-2 * a}Z`; }
     case "triangle": { const a = r * 1.2; return `M${x},${y - a}L${x + a * 0.95},${y + a * 0.68}L${x - a * 0.95},${y + a * 0.68}Z`; }
     case "diamond": { const a = r * 1.22; return `M${x},${y - a}L${x + a},${y}L${x},${y + a}L${x - a},${y}Z`; }
+    case "hexagon": { const a = r * 1.15, h = a * 0.866; return `M${x - a},${y}L${x - a / 2},${y - h}L${x + a / 2},${y - h}L${x + a},${y}L${x + a / 2},${y + h}L${x - a / 2},${y + h}Z`; }
     default: return `M${x - r},${y}a${r},${r} 0 1,0 ${2 * r},0a${r},${r} 0 1,0 ${-2 * r},0Z`;
   }
 }

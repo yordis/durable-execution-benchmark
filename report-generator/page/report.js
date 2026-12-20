@@ -17,7 +17,7 @@ const byId = id => document.getElementById(id);
 function buildMast() {
   const pg = NOTES.page || {};
   byId("eyebrow").textContent = pg.eyebrow || "Durable execution benchmark · standard mode";
-  byId("title").textContent = pg.title || "Restate, Temporal and DBOS on three availability zones";
+  byId("title").textContent = pg.title || "Restate, Temporal, DBOS and durable-nats on three availability zones";
   byId("lede").textContent = pg.lede || "The same TypeScript workloads on the same AWS hardware. Each server tier spans three availability zones, and every acknowledged write sits in two of them. Each system runs one configuration from its production docs, frozen before the first measured run. Crashes, timeouts and overloads are reported as results.";
   byId("asof").textContent = DATA.generated;
   for (const line of pg.stamp || []) H("span", null, byId("stamp"), line);

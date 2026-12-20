@@ -32,6 +32,9 @@ func parsePart(s string) (int, int, error) {
 }
 
 func preload(ctx context.Context, c *Config) error {
+	if c.System == "durable-nats" {
+		return errA1Unsupported
+	}
 	k, n, err := parsePart(c.Part)
 	if err != nil {
 		return err
@@ -206,6 +209,9 @@ type verifyResult struct {
 }
 
 func verify(ctx context.Context, c *Config) error {
+	if c.System == "durable-nats" {
+		return errA1Unsupported
+	}
 	if c.AcksFiles == "" {
 		return fmt.Errorf("--acks is required")
 	}
