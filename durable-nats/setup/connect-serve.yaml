@@ -1,0 +1,65 @@
+# The durable-nats engine (DURABLE_NATS.md §1): `durable-nats connect-serve`, 3 pods, one per AZ, on the stack's
+# server nodes next to the NATS servers. Each pod handles every partition (no --subscribe), so any pod can take over
+# any partition when another one is lost: the engine doesn't rebalance partition assignments (self-hosting.md,
+# "Broker prerequisites"). The pods share the durable consumers workflow-consumer-<i>.
+# durable-nats.sh fills in ${DURABLE_NATS_IMAGE}, ${PARTITIONS} and ${SERVE_CPU}; it applies this file after the
+# bootstrap of the streams (the engine would otherwise create them with 1 replica).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: connect-serve
+  namespace: durable-nats
+spec:
+  replicas: 3
+  selector:
+    matchLabels: { app: connect-serve }
+  template:
+    metadata:
+      labels:
+        app: connect-serve
+    spec:
+      nodeSelector: { bench/pool: durable-nats }
+      tolerations:
+        - { key: bench/pool, operator: Equal, value: durable-nats, effect: NoSchedule }
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: DoNotSchedule
+          labelSelector:
+            matchLabels: { app: connect-serve }
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: DoNotSchedule
+          labelSelector:
+            matchLabels: { app: connect-serve }
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: connect-serve
+          image: ${DURABLE_NATS_IMAGE}
+          args:
+            - connect-serve
+            - --nats-url=nats://nats.durable-nats.svc.cluster.local:4222
+            - --http-addr=0.0.0.0:8080
+            # fixed at the bootstrap of the stream and the same on every pod (DURABLE_NATS.md §2.1)
+            - --partitions=${PARTITIONS}
+          ports:
+            - { name: http, containerPort: 8080 }
+          # the engine has no health endpoint (self-hosting.md, "Startup and readiness behavior"): ready when the HTTP
+          # listener is bound. durable-nats.sh also waits for the log line "Server started", which the engine prints
+          # once its consumers exist and both transports run
+          readinessProbe:
+            tcpSocket: { port: http }
+            periodSeconds: 5
+          resources:
+            requests: { cpu: "${SERVE_CPU}", memory: 3Gi }
+            limits: { memory: 3Gi }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: connect-serve
+  namespace: durable-nats
+spec:
+  selector: { app: connect-serve }
+  ports:
+    - { name: http, port: 8080, targetPort: http }

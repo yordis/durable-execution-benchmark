@@ -4,12 +4,12 @@
 
 /* Systems, in page order. The data set lists the stacks it holds (DATA.systems); stacks not named here are shown
    under their stack name with a circle. */
-const SYSNAME = { restate: "Restate", dbos: "DBOS", temporal: "Temporal", "temporal-6n": "Temporal 6n" };
-const SYSLONG = { restate: "Restate", dbos: "DBOS", temporal: "Temporal, 3 nodes", "temporal-6n": "Temporal, 6 nodes" };
+const SYSNAME = { restate: "Restate", dbos: "DBOS", "durable-nats": "durable-nats", temporal: "Temporal", "temporal-6n": "Temporal 6n" };
+const SYSLONG = { restate: "Restate", dbos: "DBOS", "durable-nats": "durable-nats", temporal: "Temporal, 3 nodes", "temporal-6n": "Temporal, 6 nodes" };
 /* identity is carried by shape and colour together, so a chart reads without colour too */
-const SHAPE = { restate: "circle", dbos: "square", temporal: "triangle", "temporal-6n": "diamond" };
+const SHAPE = { restate: "circle", dbos: "square", "durable-nats": "hexagon", temporal: "triangle", "temporal-6n": "diamond" };
 /* the systems whose implementations WLINFO describes, one row each */
-const IMPL_SYSTEMS = ["restate", "temporal", "dbos"];
+const IMPL_SYSTEMS = ["restate", "temporal", "dbos", "durable-nats"];
 
 /* Storage profiles (SETUP.md §3) */
 const PROFNAME = { local: "Local NVMe", ebs: "EBS gp3" };
@@ -36,21 +36,21 @@ const stepUnit = sys => /^temporal/.test(sys || "") ? "activities/s" : "steps/s"
 
 const WLINFO = {
   w1a: { name: "Sequential 3 step workflow", group: "W1: inline steps", what: "One execution runs 3 durable steps, one after another.",
-    impl: { restate: "Service handler with 3 ctx.run calls", temporal: "Workflow with 3 activities, dispatched eagerly to the worker that runs the workflow", dbos: "Workflow with 3 steps, started by the app's HTTP handler, which waits for the result in-process" } },
+    impl: { restate: "Service handler with 3 ctx.run calls", temporal: "Workflow with 3 activities, dispatched eagerly to the worker that runs the workflow", dbos: "Workflow with 3 steps, started by the app's HTTP handler, which waits for the result in-process", "durable-nats": "Workflow with 3 ctx.run steps, started by the app's HTTP handler, which waits on the run's result" } },
   w1b: { name: "Sequential 10 step workflow", group: "W1: inline steps", what: "The same as W1a, with 10 steps.",
-    impl: { restate: "Service handler with 10 ctx.run calls", temporal: "Workflow with 10 activities (eager dispatch)", dbos: "Workflow with 10 steps" } },
+    impl: { restate: "Service handler with 10 ctx.run calls", temporal: "Workflow with 10 activities (eager dispatch)", dbos: "Workflow with 10 steps", "durable-nats": "Workflow with 10 steps" } },
   w2a: { name: "Sequential 3 activities workflow", group: "W2: activities", what: "W1a with each step a durable function on a separate pool of app pods (6 parent pods, 12 branch pods). Each result is durable before the next step starts. W2a minus W1a is the cost of sending each step to another pod.",
-    impl: { restate: "Handler calls Branch.step(i) 3 times in sequence, in the request's scope", temporal: "Activities on task queue branch, polled only by the branch pods, so never eager", dbos: "Child workflow per step on queue branch; the parent polls its result every 100 ms" } },
+    impl: { restate: "Handler calls Branch.step(i) 3 times in sequence, in the request's scope", temporal: "Activities on task queue branch, polled only by the branch pods, so never eager", dbos: "Child workflow per step on queue branch; the parent polls its result every 100 ms", "durable-nats": "3 ctx.rpc calls in sequence to function version branch-step, which only the branch pods serve (ctx.rpc cannot target another group)" } },
   w2b: { name: "Sequential 10 activities workflow", group: "W2: activities", what: "W1b with each of its 10 steps sent to the branch pods, one after another. W2b minus W1b is the cost of sending.",
-    impl: { restate: "10 Branch.step calls in sequence", temporal: "10 activities on task queue branch", dbos: "10 child workflows on queue branch, awaited in turn" } },
+    impl: { restate: "10 Branch.step calls in sequence", temporal: "10 activities on task queue branch", dbos: "10 child workflows on queue branch, awaited in turn", "durable-nats": "10 ctx.rpc calls to version branch-step on the branch pods" } },
   w3a: { name: "Single parallel step workflow", group: "W3: parallel steps", what: "One execution runs 8 durable steps in parallel and joins them: 8 steps per request.",
-    impl: { restate: "RestatePromise.all over 8 ctx.run calls", temporal: "8 activities and Promise.all", dbos: "8 steps and Promise.allSettled" } },
+    impl: { restate: "RestatePromise.all over 8 ctx.run calls", temporal: "8 activities and Promise.all", dbos: "8 steps and Promise.allSettled", "durable-nats": "8 steps in parallel" } },
   w3b: { name: "Parallel step-sequences workflow", group: "W3: parallel steps", what: "8 branches of 3 steps each, in the same execution or process, joined: the same 24 steps as W4 without sending them to another pod.",
-    impl: { restate: "Durable coroutines: 8 × spawn(branch), then all", temporal: "8 async branches in the workflow function, 3 activities each", dbos: "8 × startWorkflow(branch) without a queue, so the children run in the parent's process" } },
+    impl: { restate: "Durable coroutines: 8 × spawn(branch), then all", temporal: "8 async branches in the workflow function, 3 activities each", dbos: "8 × startWorkflow(branch) without a queue, so the children run in the parent's process", "durable-nats": "8 parallel branches of 3 steps each" } },
   w4: { name: "Parallel sub-workflows workflow", group: "W4: sub-workflows", what: "One execution starts 8 sub-workflows of 3 steps each on the branch pods and joins them: 24 steps and 8 child records per request. W4 minus W3b is the cost of sending. S2, F1, F2 and the b variants of S3 and S4 run this workload.",
-    impl: { restate: "8 Branch.run calls in the request's scope, joined with RestatePromise.all", temporal: "8 child workflows on task queue branch, each running 3 activities there", dbos: "8 children on queue branch, dequeued only by branch pods; the parent awaits each with getResult" } },
+    impl: { restate: "8 Branch.run calls in the request's scope, joined with RestatePromise.all", temporal: "8 child workflows on task queue branch, each running 3 activities there", dbos: "8 children on queue branch, dequeued only by branch pods; the parent awaits each with getResult", "durable-nats": "8 beginStep children, each one ctx.rpc to version branch-w4 on the branch pods, joined" } },
   a1: { name: "Actor writes with hot actor subset", group: "A: stateful actors", what: "Exactly-once increment of one of 10 counters on one of 1M preloaded actors. Updates to an actor are serialized; 80% of requests are uniform over all actors, 20% go to 100 hot ones.",
-    impl: { restate: "Virtual Object Counter, exclusive handler add, state keys c0–c9", temporal: "One entity workflow per actor; Update-with-Start, continue-as-new when suggested", dbos: "One transaction per request: UPDATE … SET vals[i] = vals[i] + d, committed with the completion marker" } },
+    impl: { restate: "Virtual Object Counter, exclusive handler add, state keys c0–c9", temporal: "One entity workflow per actor; Update-with-Start, continue-as-new when suggested", dbos: "One transaction per request: UPDATE … SET vals[i] = vals[i] + d, committed with the completion marker", "durable-nats": "Not supported: durable-nats has no actor or keyed-state primitive" } },
 };
 /* what one unit of throughput is, per workload */
 const WLUNIT = {
@@ -84,5 +84,6 @@ const STABILITY = ["s2", "s3", "s4"];
 const FAILOVER = ["f1a", "f1b", "f2a", "f2b"];
 /* systems a test doesn't apply to, and why (WORKLOAD.md); a notes file can add or replace these */
 const S4_NOT_PART = { dbos: "Not part of the test: every DBOS write goes to one Postgres primary, and the open-source stack has no way to add write capacity on new nodes.",
+  "durable-nats": "Not part of the test: the engine does not discover or rebalance partition assignments, so it has no way to take on new nodes.",
   "temporal-6n": "Not part of the test: S4 runs on Temporal's 3-node layout." };
 const NOT_PART = { s4: S4_NOT_PART };

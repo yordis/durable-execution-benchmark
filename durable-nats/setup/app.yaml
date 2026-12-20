@@ -1,0 +1,158 @@
+# durable-nats app pods (DURABLE_NATS.md §1, SETUP.md §4): StatefulSets on the stack's 3 app nodes (apps-${STACK}),
+# 18 pods x 2 vCPU / 4 GiB (6 per node), each running 2 Node.js processes (NODE_PROCESSES, node:cluster).
+#   durable-nats-app     APP_ROLE=parent: HTTP for W1-W4 (Service durable-nats-app), and the worker of the
+#                        workflows it starts; the same in both layouts
+#   durable-nats-branch  APP_ROLE=branch: a worker only, no HTTP routes; runs W2a and W2b's steps and W4's children;
+#                        scaled to 0 except in W2a, W2b, W4
+# W2a, W2b and W4 split the same 18 pods into 6 parent pods and 12 branch pods. A1 is not supported (the app answers
+# /counter/:entity/add with 501).
+# durable-nats.sh fills in ${APP_IMAGE} (durable-nats/, pinned by digest), ${APP_REPLICAS}, ${BRANCH_REPLICAS},
+# ${STACK} and ${STEP_COUNTER_DIR}.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: durable-nats-app
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: durable-nats-app
+  namespace: durable-nats-app
+spec:
+  serviceName: durable-nats-app
+  replicas: ${APP_REPLICAS}
+  podManagementPolicy: Parallel
+  selector:
+    matchLabels: { app: durable-nats-app }
+  template:
+    metadata:
+      labels:
+        app: durable-nats-app
+        bench/app: durable-nats
+    spec:
+      nodeSelector: { bench/pool: apps-${STACK} }
+      tolerations:
+        - { key: bench/pool, operator: Equal, value: apps-${STACK}, effect: NoSchedule }
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: DoNotSchedule
+          labelSelector:
+            matchLabels: { app: durable-nats-app }
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: app
+          image: ${APP_IMAGE}
+          env:
+            - { name: APP_ROLE, value: parent }
+            - { name: NATS_URL, value: "nats://nats.durable-nats.svc.cluster.local:4222" }
+            - { name: DURABLE_NATS_HTTP_URL, value: "http://connect-serve.durable-nats.svc.cluster.local:8080" }
+            # 2 Node.js processes (node:cluster) per 2-vCPU pod
+            - { name: NODE_PROCESSES, value: "2" }
+            # F1 (WORKLOAD.md §11): step counters that survive a SIGKILL, one file per process ("": off; orchestrate.sh)
+            - { name: STEP_COUNTER_DIR, value: "${STEP_COUNTER_DIR}" }
+            - name: POD_NAME
+              valueFrom: { fieldRef: { fieldPath: metadata.name } }
+          ports:
+            - { name: http, containerPort: 3000 }
+            - { name: metrics, containerPort: 9464 }
+          # ready once the HTTP server listens
+          readinessProbe:
+            tcpSocket: { port: http }
+            periodSeconds: 5
+          resources:
+            requests: { cpu: "2", memory: 4Gi }
+            limits: { cpu: "2", memory: 4Gi }
+          volumeMounts:
+            - { name: counters, mountPath: /counters }
+      volumes:
+        - name: counters
+          emptyDir: {}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: durable-nats-branch
+  namespace: durable-nats-app
+spec:
+  serviceName: durable-nats-branch
+  replicas: ${BRANCH_REPLICAS}
+  podManagementPolicy: Parallel
+  selector:
+    matchLabels: { app: durable-nats-branch }
+  template:
+    metadata:
+      labels:
+        app: durable-nats-branch
+        bench/app: durable-nats
+    spec:
+      nodeSelector: { bench/pool: apps-${STACK} }
+      tolerations:
+        - { key: bench/pool, operator: Equal, value: apps-${STACK}, effect: NoSchedule }
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: DoNotSchedule
+          labelSelector:
+            matchLabels: { app: durable-nats-branch }
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: app
+          image: ${APP_IMAGE}
+          env:
+            - { name: APP_ROLE, value: branch }
+            - { name: NATS_URL, value: "nats://nats.durable-nats.svc.cluster.local:4222" }
+            - { name: DURABLE_NATS_HTTP_URL, value: "http://connect-serve.durable-nats.svc.cluster.local:8080" }
+            - { name: NODE_PROCESSES, value: "2" }
+            # F1 (WORKLOAD.md §11): step counters that survive a SIGKILL, one file per process ("": off; orchestrate.sh)
+            - { name: STEP_COUNTER_DIR, value: "${STEP_COUNTER_DIR}" }
+            - name: POD_NAME
+              valueFrom: { fieldRef: { fieldPath: metadata.name } }
+          ports:
+            - { name: http, containerPort: 3000 }
+            - { name: metrics, containerPort: 9464 }
+          # a worker only: ready once the metrics endpoint listens
+          readinessProbe:
+            tcpSocket: { port: metrics }
+            periodSeconds: 5
+          resources:
+            requests: { cpu: "2", memory: 4Gi }
+            limits: { cpu: "2", memory: 4Gi }
+          volumeMounts:
+            - { name: counters, mountPath: /counters }
+      volumes:
+        - name: counters
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: durable-nats-app
+  namespace: durable-nats-app
+spec:
+  selector: { app: durable-nats-app }
+  ports:
+    - { name: http, port: 3000, targetPort: http }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: durable-nats-branch
+  namespace: durable-nats-app
+spec:
+  clusterIP: None
+  selector: { app: durable-nats-branch }
+  ports:
+    - { name: metrics, port: 9464, targetPort: metrics }
+---
+# Prometheus scrapes the app pods (port 9464).
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: durable-nats-app
+  namespace: durable-nats-app
+spec:
+  selector:
+    matchLabels: { bench/app: durable-nats }
+  podMetricsEndpoints:
+    - { port: metrics, path: /metrics }

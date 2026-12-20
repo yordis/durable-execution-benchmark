@@ -19,6 +19,7 @@ COPY --from=orchestrator . /bench/setup/orchestrator
 COPY --from=restate . /bench/restate/setup
 COPY --from=temporal . /bench/temporal/setup
 COPY --from=dbos . /bench/dbos/setup
+COPY --from=durable-nats . /bench/durable-nats/setup
 COPY --from=fault . /bench/setup/fault
 
 WORKDIR /bench

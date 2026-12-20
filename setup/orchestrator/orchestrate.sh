@@ -46,7 +46,7 @@
 #                           loadgen-<stack>) and the results prefix
 #   RESULTS_BUCKET          S3 bucket; results go to <stack>/<profile>/<mode>/<batch>/<workload>/<run>/
 #   HARNESS_IMAGE           this image (the load generator pods run it too)
-#   WORKLOADS               default "w1a w1b w2a w2b w3a w3b w4 a1"
+#   WORKLOADS               default "w1a w1b w2a w2b w3a w3b w4 a1" (durable-nats: without a1)
 #   ASYNC_WORKLOAD          f1a, f1b, f2a, f2b: the workload whose timed variant they run, w4 (default) or w1b
 #   S34_WORKLOAD            s3, s4: the workload whose timed variant they run, w1b (default, the definition); w4
 #                           only with MODE other than standard
@@ -88,7 +88,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 : "${SYSTEM:?}" "${PROFILE:?}" "${RESULTS_BUCKET:?}" "${HARNESS_IMAGE:?}"
 export STACK="${STACK:-$SYSTEM}"
 case "$SYSTEM/$STACK" in
-  restate/restate | dbos/dbos | temporal/temporal | temporal/temporal-6n) ;;
+  restate/restate | dbos/dbos | durable-nats/durable-nats | temporal/temporal | temporal/temporal-6n) ;;
   *) echo "unsupported stack $STACK for system $SYSTEM" >&2; exit 2 ;;
 esac
 SERVER_NS="$STACK" # the system's server pods
@@ -102,7 +102,11 @@ if [ "$MODE" = standard ] && [ "$S34_WORKLOAD" != w1b ]; then echo "S34_WORKLOAD
 S4_PCT="${S4_PCT:-130}"
 if [ "$MODE" = standard ] && [ "$S4_PCT" != 130 ]; then echo "S4_PCT=$S4_PCT: standard S4 overloads at 130% of max (WORKLOAD.md)" >&2; exit 1; fi
 BATCH_ID="${BATCH_ID:-$(date -u +%Y%m%dT%H%M%SZ)}"
-WORKLOADS="${WORKLOADS:-w1a w1b w2a w2b w3a w3b w4 a1}"
+# durable-nats has no A1 (WORKLOAD.md §2)
+if [ "$SYSTEM" = durable-nats ]; then WORKLOADS="${WORKLOADS:-w1a w1b w2a w2b w3a w3b w4}"; else WORKLOADS="${WORKLOADS:-w1a w1b w2a w2b w3a w3b w4 a1}"; fi
+if [ "$SYSTEM" = durable-nats ]; then
+  case " $WORKLOADS " in *" a1 "*) echo "durable-nats has no A1 (WORKLOAD.md §2): WORKLOADS must not list a1" >&2; exit 1 ;; esac
+fi
 POINTS="${POINTS:-low max high}"
 export AWS_REGION="${AWS_REGION:-us-east-1}"
 SYSTEM_SH="$HERE/../../$SYSTEM/setup/$SYSTEM.sh"
@@ -149,6 +153,7 @@ case "$SYSTEM" in
     [ -n "${RESTATE_SCOPE:-}" ] && TARGET_ARGS="$TARGET_ARGS --restate-scope $RESTATE_SCOPE" ;;
   temporal) TARGET_ARGS="--temporal-address dns:///temporal-frontend-headless.$SERVER_NS.svc.cluster.local:7233 --temporal-namespace default" ;;
   dbos) TARGET_ARGS="--dbos-url http://dbos-app.$APP_NS.svc.cluster.local:3000 --dbos-appdb postgresql://postgres:dbos@postgres.$SERVER_NS.svc.cluster.local:5432/bench" ;;
+  durable-nats) TARGET_ARGS="--durable-nats-url http://durable-nats-app.$APP_NS.svc.cluster.local:3000" ;;
   *) echo "unsupported system $SYSTEM" >&2; exit 2 ;;
 esac
 
@@ -997,7 +1002,7 @@ f1_run() {
   fault_agent_down
 }
 
-# F2's target: the server node(s) of the stack in F2_ZONE_ID; DBOS: the node of the Postgres primary
+# F2's target: the server node(s) of the stack in F2_ZONE_ID; DBOS: the node of the Postgres primary; durable-nats: the server node (NATS server and engine pod)
 f2_nodes() {
   case "$STACK" in
     dbos) kubectl -n "$SERVER_NS" get pod "$(kubectl -n "$SERVER_NS" get endpoints postgres -o jsonpath='{.metadata.annotations.leader}' 2>/dev/null)" -o jsonpath='{.spec.nodeName}' ;;

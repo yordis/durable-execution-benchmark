@@ -55,6 +55,7 @@ type Config struct {
 	TemporalKeepAliveTO time.Duration // gRPC keepalive ping timeout (0: SDK default, 15 s)
 	DBOSURL             string
 	DBOSAppDB           string
+	DurableNATSURL      string
 
 	// A1 (WORKLOAD.md §7).
 	Entities    int
@@ -75,7 +76,7 @@ type Config struct {
 func newFlagSet(name string, c *Config) *flag.FlagSet {
 	fs := flag.NewFlagSet(name, flag.ExitOnError)
 	host, _ := os.Hostname()
-	fs.StringVar(&c.System, "system", "", "restate | temporal | dbos")
+	fs.StringVar(&c.System, "system", "", "restate | temporal | dbos | durable-nats")
 	fs.StringVar(&c.Workload, "workload", "", strings.Join(workloads, " | "))
 	fs.StringVar(&c.RunID, "run-id", time.Now().UTC().Format("20060102T150405"), "run identifier, part of every request ID")
 	fs.StringVar(&c.Instance, "instance", envOr("POD_NAME", host), "load-generator instance name, part of every request ID")
@@ -112,6 +113,7 @@ func newFlagSet(name string, c *Config) *flag.FlagSet {
 	fs.DurationVar(&c.TemporalKeepAliveTO, "temporal-keepalive-timeout", 0, "Temporal: close a connection whose keepalive ping isn't answered within this long (0: SDK default, 15 s)")
 	fs.StringVar(&c.DBOSURL, "dbos-url", "http://localhost:3000", "DBOS app URL (W1–W4 and A1)")
 	fs.StringVar(&c.DBOSAppDB, "dbos-appdb", "postgresql://postgres:dbos@localhost:5432/bench", "DBOS app database (A1 preload and verify)")
+	fs.StringVar(&c.DurableNATSURL, "durable-nats-url", "http://localhost:3000", "durable-nats app URL (W1–W4; A1 is not supported)")
 
 	fs.IntVar(&c.Entities, "entities", 1_000_000, "A1: number of entities")
 	fs.IntVar(&c.HotKeys, "hot-keys", 100, "A1: size of the hot set")
@@ -153,8 +155,11 @@ func (c *Config) validate(needWorkload bool) error {
 	if c.Settle < 0 {
 		return fmt.Errorf("--settle must not be negative")
 	}
-	if !slices.Contains([]string{"restate", "temporal", "dbos"}, c.System) {
-		return fmt.Errorf("--system must be restate, temporal or dbos")
+	if !slices.Contains([]string{"restate", "temporal", "dbos", "durable-nats"}, c.System) {
+		return fmt.Errorf("--system must be restate, temporal, dbos or durable-nats")
+	}
+	if c.System == "durable-nats" && c.Workload == A1 {
+		return errA1Unsupported
 	}
 	if needWorkload && !slices.Contains(workloads, c.Workload) {
 		return fmt.Errorf("--workload must be one of %s", strings.Join(workloads, ", "))

@@ -39,7 +39,7 @@ The setup itself (hardware, parity rules, system configurations) isn't on the pa
    **Workload directory names.** `extract.py` reads workload directories and the runs' `workload` fields as the IDs of `WORKLOAD.md` §1 (`w1a/` … `w4/`, `a1/`), which the orchestrator writes; such batches carry `"workload_naming": 2` in `batch.json` and every `run.json`. A `--skip` pattern matches the directory as stored.
 2. **The data set:**
    ```sh
-   python3 -I scripts/extract.py results data.json [--steps steps] [--systems restate,dbos,...] [--profiles ebs] [--skip REGEX ...]
+   python3 -I scripts/extract.py results data.json [--steps steps] [--systems restate,dbos,durable-nats,...] [--profiles ebs] [--skip REGEX ...]
    ```
    It lists what it took, with dates, so check that each date is the run you meant.
 3. **Measured steps (optional).** The dashed line in the S and F charts shows the steps the app pods executed. It comes from Prometheus, which keeps a limited history, so take it soon after the runs. Run it after step 2, because it needs each run's start time from `data.json`, then repeat step 2 with `--steps steps`:

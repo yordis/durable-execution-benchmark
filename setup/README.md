@@ -22,7 +22,7 @@ bash tools.sh
 bash bootstrap-state.sh <state-bucket> us-east-1
 cd terraform
 terraform init -backend-config=<file>.s3.tfbackend
-terraform apply -var-file=<file>.tfvars        # stacks = { restate = "local", dbos = "local", temporal = "local", temporal-6n = "local" }; {} for infra only
+terraform apply -var-file=<file>.tfvars        # stacks = { restate = "local", dbos = "local", durable-nats = "local", temporal = "local", temporal-6n = "local" }; {} for infra only
 cd .. && BENCH_TAGS='bench=durable-exec' bash cluster.sh
 ```
 
@@ -36,7 +36,7 @@ cd .. && BENCH_TAGS='bench=durable-exec' bash cluster.sh
 
 | Pool | Instance | Nodes | Runs |
 |---|---|---|---|
-| server: `restate` (stack `restate`), `postgres` (`dbos`), `temporal` (`temporal`), `temporal-cassandra` and `temporal-services` (`temporal-6n`) | c8gd.4xlarge (`local`) / c8g.4xlarge (`ebs`) | 3 per pool | the stack's system |
+| server: `restate` (stack `restate`), `postgres` (`dbos`), `durable-nats` (`durable-nats`), `temporal` (`temporal`), `temporal-cassandra` and `temporal-services` (`temporal-6n`) | c8gd.4xlarge (`local`) / c8g.4xlarge (`ebs`) | 3 per pool | the stack's system |
 | `apps-<stack>` | c8g.4xlarge | 3 | the stack's service, worker and app pods |
 | `loadgen-<stack>` | c8g.2xlarge | 3 | the stack's load generator pods |
 | `infra` | m8g.2xlarge | 2 (zones 1, 2) | operators, Prometheus, Grafana, coredns, the orchestrators, image builds |
@@ -63,7 +63,7 @@ bash build-image.sh <ecr>/bench/loadgen ../loadgen
 bash build-harness.sh <ecr>/bench/orchestrator <loadgen image@digest>
 ```
 
-The system servers (Restate, Temporal, Cassandra, OpenSearch) run from their public release images, pinned by digest in the env files. The PostgreSQL image for DBOS is built from `../dbos/setup/postgres/`.
+The system servers (Restate, Temporal, Cassandra, OpenSearch) run from their public release images, pinned by digest in the env files. The PostgreSQL image for DBOS is built from `../dbos/setup/postgres/`, and the durable-nats server image from source (`../durable-nats/setup/server/`, build context `src`); the NATS and nats-box images are mirrored from their public images, pinned by digest.
 
 ## Runs
 

@@ -1,6 +1,6 @@
 # Load generator
 
-A Go program that drives the workloads of `../WORKLOAD.md` against Restate, Temporal or DBOS. It runs in the cluster, usually as 3 instances, one per load-generator node.
+A Go program that drives the workloads of `../WORKLOAD.md` against Restate, Temporal, DBOS or durable-nats. It runs in the cluster, usually as 3 instances, one per load-generator node.
 
 ```sh
 loadgen run     --system S --workload W [flags]    # run a workload and write results
@@ -10,7 +10,7 @@ loadgen report  --out DIR i0 i1 i2                 # merge the results of all in
 loadgen <command> -h                               # all flags
 ```
 
-Here `S` is `restate`, `temporal` or `dbos`, and `W` is `w1a`, `w1b`, `w2a`, `w2b`, `w3a`, `w3b`, `w4` or `a1`.
+Here `S` is `restate`, `temporal`, `dbos` or `durable-nats`, and `W` is `w1a`, `w1b`, `w2a`, `w2b`, `w3a`, `w3b`, `w4` or `a1`.
 
 ## How it sends load
 
@@ -18,11 +18,11 @@ Here `S` is `restate`, `temporal` or `dbos`, and `W` is `w1a`, `w1b`, `w2a`, `w2
 - Arrivals follow a Poisson process at the configured rate (`--arrivals uniform` is also available), whatever the latency.
 - Latency is measured from the scheduled send time, so a slow system can't hide its backlog (no coordinated omission).
 - More than `--max-inflight` requests in flight are dropped and reported as `dropped`.
-- Over HTTP (Restate, DBOS), every request in flight holds one connection, and one destination address allows one connection per local port: about 28,000 with Linux's default `net.ipv4.ip_local_port_range` (32768–60999), about 64,000 with `1024 65535`. Attempts beyond that fail with cause `client_ports`, a limit of the load generator, not of the system. Temporal multiplexes its requests over `--temporal-connections` gRPC connections and has no such limit.
+- Over HTTP (Restate, DBOS, durable-nats), every request in flight holds one connection, and one destination address allows one connection per local port: about 28,000 with Linux's default `net.ipv4.ip_local_port_range` (32768–60999), about 64,000 with `1024 65535`. Attempts beyond that fail with cause `client_ports`, a limit of the load generator, not of the system. Temporal multiplexes its requests over `--temporal-connections` gRPC connections and has no such limit.
 - Memory: about 30 KiB per request in flight on every target (measured with stub servers), so 200,000 in flight take about 6 GiB.
 
 **IDs and retries:**
-- Every request has one ID, `<run-id>-<instance>-<n>`. It is the Restate idempotency key, the Temporal workflow or update ID, or the DBOS workflow ID.
+- Every request has one ID, `<run-id>-<instance>-<n>`. It is the Restate idempotency key, the Temporal workflow or update ID, the DBOS workflow ID, or the durable-nats workflow ID.
 - A failed attempt is retried with the same ID, with backoff, until `--request-deadline` (5 min) after the scheduled time. That covers connection errors, timeouts, HTTP 5xx and 429, and Temporal's Unavailable and ResourceExhausted.
 - Each system deduplicates on the ID, so a retry never runs the work twice.
 - Failures and failed attempts are counted by cause, for example `resource_exhausted:concurrent_limit` or `http_503`.
@@ -32,11 +32,13 @@ Here `S` is `restate`, `temporal` or `dbos`, and `W` is `w1a`, `w1b`, `w2a`, `w2
 - Restate: HTTP/2 without TLS (h2c, prior knowledge; the protocol the Restate operator declares for the ingress port), over a pool of `--restate-connections` (32) clients used round-robin. Each client keeps its own connection and opens another only at the server's concurrent-stream limit. Each connection opens through `--restate-ingress` (the Kubernetes Service), which picks a pod per connection, so the pool spreads over the pods. A connection that sends no frame for `--restate-keepalive` (30 s) is pinged, and closed if the ping isn't answered within `--restate-keepalive-timeout` (15 s), the defaults of gRPC and so of Temporal's client; its requests then fail and are retried on another connection.
 - Temporal: the Go SDK's gRPC (HTTP/2) connections, `--temporal-connections` (4) clients round-robin.
 - DBOS: HTTP/1.1 keep-alive to the app pods.
+- durable-nats: as DBOS, to its app pods.
 
 **Submission rule of asynchronous runs** (S3, S4, F1, F2; `../WORKLOAD.md` §3.5): the orchestrator passes `--request-deadline 60s --reattach-after 10s --reattach-max 30s` for every system. `--reattach-after` cuts an attempt still unanswered after that long and sends it again at once with the same ID (this replaces `--attempt-timeout`); each further cut waits twice as long, up to `--reattach-max`, with ±10% jitter: 10, 20, then 30 s. The system attaches the new attempt to the request already there:
 - Restate: a repeated send finds the invocation (`PreviouslyAccepted`), and a repeated idempotent call waits for it;
 - Temporal: a repeated start finds the running workflow, and a repeated update returns that update's outcome;
 - DBOS: a repeated start finds the workflow with that ID.
+- durable-nats: as DBOS.
 
 On HTTP/2 a cut resets one stream; the connection stays. Cuts are counted on their own (`reattaches`), not as failed attempts or retries. A request not accepted by `--request-deadline` after its scheduled time has failed.
 
@@ -50,12 +52,14 @@ F2 runs also pass `--request-log`.
 - Restate: handler `seqTimed` (W1b, with the number of steps) or `fanoutRemoteTimed` (W4) through the ingress's send path, with the idempotency key: `/W/<handler>/send`, or scoped (`--restate-scope request`) `/restate/scope/<scope>/send/W/<handler>`. The ingress answers 202 (`Accepted`, or `PreviouslyAccepted` for a repeat).
 - Temporal: `ExecuteWorkflow` of `seqTimed` or `fanoutRemoteTimed` with the same ID and policies as a synchronous request, without waiting for the result; a repeated start finds the existing run.
 - DBOS: the app's `POST /w/seqTimed/<n>/start` or `POST /w/fanoutRemoteTimed/start`, which answers 202 once the workflow is started.
+- durable-nats: the same routes as DBOS.
 - Retries and the error classes are as for synchronous requests. `summary.json` records `"Async": true` in its config.
 
 **Collecting the results** (`--async`, `--collectors` 16): the timed workflows return `{start, end, result}` (Unix ms): `start` is when the first step began (W4: the earliest of its branches' first steps), recorded in that step, so no system makes an extra durable write for it; `end` is when the workflow had its last result; `result` is the plain workload's. A fixed pool of collectors fetches the result of every submitted request, accepted or not (a submission that timed out may still have reached the system), oldest first:
 - Restate: `GET /restate/attach/<invocation ID>`, the ID from the send's answer, or for a send without an answer `POST /restate/attach` with the idempotency key and scope; looking once without waiting reads `/restate/output` instead (470 while running);
 - Temporal: the SDK's wait for the workflow result (a long poll on its history); looking once, `DescribeWorkflowExecution` first;
 - DBOS: `GET /w/result/<id>?timeoutMs=…` on the app, which reads the workflow's status and waits with `DBOS.getResult`: 200 with the result, 204 not finished, 404 unknown, 422 failed.
+- durable-nats: the same route and statuses as DBOS.
 
 A collector stays with one request, in calls of up to `--collect-wait` (30 s), until it has the result or `--window` (30 min) has passed since the request's scheduled time; then it looks once more without waiting, so a request that finished is recorded with its times however late its collector got to it. A call answered at once without a result (not known yet, or an error) is repeated after a backoff of 100 ms that doubles up to 5 s. Collectors take the oldest request first, so collection trails the scheduled times by at most the window. A failed workflow is a result (`workflow_error`): Restate's error marked `x-restate-error-source: invocation`, Temporal's workflow status, DBOS's 422. Completion time is the result's `end` minus the scheduled time, so collecting late doesn't change it, and the pool's size bounds the load collection adds. The load generator checks each result (W1b: 128 bytes; W4: 8 of them) and exits once every request is collected. The request log is always written then, with the workflow's start and end and the collection's status per request; `summary.json` has per phase `collection`: the statuses of accepted requests (`by_status`) and of those not accepted (`not_accepted_by_status`; `ok`: run anyway), failed collection calls by cause, and the histograms of completion time (end − scheduled), start delay (start − scheduled) and execution (end − start), of accepted requests.
 
@@ -76,6 +80,7 @@ A collector stays with one request, in calls of up to `--collect-wait` (30 s), u
 | Restate | HTTP/2 to the ingress (`--restate-ingress`, see Connections): `W/seq`, `W/seqRemote` (W2a, W2b), `W/fanout`, `W/fanoutRemote`, `W/fanoutCo`, `Counter/{e}/add`. With `--restate-scope request`, W1–W4 call `restate/scope/{scope}/call/W/…` instead, where the scope is the first 32 hex digits of the SHA-256 of the request ID |
 | Temporal | Go SDK to the frontend (`--temporal-address`, `--temporal-connections` clients round-robin; `dns:///<headless service>:7233` spreads over all frontends). W1–W4: start the workflow and wait for its result; A1: Update-with-Start |
 | DBOS | HTTP/1.1 to the app (`--dbos-url`): `/w/seq/:n`, `/w/seqRemote/:n` (W2a, W2b), `/w/fanout`, `/w/fanoutRemote`, `/w/fanoutLocal`, `/counter/{e}/add` |
+| durable-nats | HTTP/1.1 to the app (`--durable-nats-url`): the same routes as DBOS for W1–W4. A1 is not supported: `--workload a1`, `preload` and `verify` fail with a permanent error (`target_durable_nats.go`) |
 
 **Temporal retries never start a second run:** the workflow ID uses conflict policy `USE_EXISTING` and reuse policy `REJECT_DUPLICATE`, so a retry gets the result of the existing run.
 

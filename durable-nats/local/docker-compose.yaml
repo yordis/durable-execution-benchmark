@@ -1,0 +1,32 @@
+# Local smoke environment. Images are built by smoke.sh (named build contexts need buildx):
+#   bench-durable-nats-server:local, bench-durable-nats-app:local
+services:
+  nats:
+    image: nats:2.14-alpine
+    command: ["-js", "-m", "8222"]
+  server:
+    image: bench-durable-nats-server:local
+    command:
+      - connect-serve
+      - --nats-url=nats://nats:4222
+      - --http-addr=0.0.0.0:8080
+      - --partitions=1
+    depends_on: [nats]
+    restart: on-failure
+  parent:
+    image: bench-durable-nats-app:local
+    environment: &appenv
+      NATS_URL: nats://nats:4222
+      DURABLE_NATS_HTTP_URL: http://server:8080
+      NODE_PROCESSES: "2"
+      APP_ROLE: parent
+    depends_on: [server]
+    ports: ["127.0.0.1:${APP_PORT:-13000}:3000", "127.0.0.1:${METRICS_PORT:-19464}:9464"]
+    restart: on-failure
+  branch:
+    image: bench-durable-nats-app:local
+    environment:
+      <<: *appenv
+      APP_ROLE: branch
+    depends_on: [server]
+    restart: on-failure

@@ -33,7 +33,7 @@ resource "aws_s3_bucket_versioning" "results" {
 # ECR: images are deployed by digest.
 
 resource "aws_ecr_repository" "this" {
-  for_each             = toset(["restate-app", "temporal-app", "dbos-app", "postgres", "loadgen", "orchestrator"])
+  for_each             = toset(["restate-app", "temporal-app", "dbos-app", "durable-nats-app", "durable-nats-server", "postgres", "loadgen", "orchestrator"])
   name                 = "${var.name}/${each.key}"
   image_tag_mutability = "MUTABLE"
   force_delete         = true

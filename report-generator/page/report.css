@@ -14,6 +14,7 @@
   --accent: #2b5878;
   --c-restate: #2a78d6;
   --c-dbos: #1baf7a;
+  --c-durable-nats: #7b61d1;
   --c-temporal: #eb6834;
   --c-temporal-6n: #c2418c;
   --bad: #d03b3b;
@@ -43,6 +44,7 @@
     --accent: #8db6d6;
     --c-restate: #3987e5;
     --c-dbos: #24ad7e;
+    --c-durable-nats: #9279e0;
     --c-temporal: #d95926;
     --c-temporal-6n: #b4397f;
     --bad: #e05656;
@@ -63,6 +65,7 @@
   --accent: #8db6d6;
   --c-restate: #3987e5;
   --c-dbos: #24ad7e;
+  --c-durable-nats: #9279e0;
   --c-temporal: #d95926;
   --c-temporal-6n: #b4397f;
   --bad: #e05656;

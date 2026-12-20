@@ -3,16 +3,16 @@
 The setup every system runs on: the topology rules, the run mode, the storage profiles, the nodes, the parity rules that keep the systems comparable, the conventions of the system files and the cost.
 
 Other files:
-- **Per system:** deployment and configuration baseline are in `restate/RESTATE.md`, `temporal/TEMPORAL.md` and `dbos/DBOS.md`.
-- **Workloads:** definitions are in `WORKLOAD.md`; how each system implements them in `restate/WORKLOAD_RESTATE.md`, `temporal/WORKLOAD_TEMPORAL.md` and `dbos/WORKLOAD_DBOS.md`.
+- **Per system:** deployment and configuration baseline are in `restate/RESTATE.md`, `temporal/TEMPORAL.md`, `dbos/DBOS.md` and `durable-nats/DURABLE_NATS.md`.
+- **Workloads:** definitions are in `WORKLOAD.md`; how each system implements them in `restate/WORKLOAD_RESTATE.md`, `temporal/WORKLOAD_TEMPORAL.md`, `dbos/WORKLOAD_DBOS.md` and `durable-nats/WORKLOAD_DURABLE_NATS.md`.
 - **Mechanics:** Terraform, cluster add-ons, image builds and the run orchestrator are in `setup/` (`setup/README.md`).
 
 ## 1. Overview and topology rules
 
 | | |
 |---|---|
-| Systems | Restate 1.8.2-rc.1, the release image, operator 3.2. Temporal 1.32.2 on Cassandra 5.0.9, with OpenSearch 2.x for visibility. DBOS Transact TS 5.7.0 on PostgreSQL 18 with Patroni 4.1 |
-| App code | TypeScript: the Restate TS SDK 1.19.0 with `@restatedev/restate-sdk-gen`, the Temporal TS SDK 1.25, DBOS Transact TS 5.7.0 |
+| Systems | Restate 1.8.2-rc.1, the release image, operator 3.2. Temporal 1.32.2 on Cassandra 5.0.9, with OpenSearch 2.x for visibility. DBOS Transact TS 5.7.0 on PostgreSQL 18 with Patroni 4.1. durable-nats 0.1.0 (built from source) on NATS 2.14 JetStream |
+| App code | TypeScript: the Restate TS SDK 1.19.0 with `@restatedev/restate-sdk-gen`, the Temporal TS SDK 1.25, DBOS Transact TS 5.7.0, `@durable-nats/sdk` 0.1.0 |
 | Cloud | AWS, one region, 3 availability zones, one EKS cluster |
 | Run | system × storage profile (§3) × mode (§2) × workload or test (`WORKLOAD.md`), for example `restate/local/standard/W1a` or `restate/local/standard/S3-W4` |
 
@@ -89,6 +89,7 @@ All are Graviton4 (arm64). c8g.4xlarge and c8gd.4xlarge have 7.5 Gbps network ba
 - **Pods per node:**
   - Restate: one server pod, 27 GiB.
   - PostgreSQL: one pod, 27 GiB.
+  - durable-nats: one NATS server pod (24 GiB) and one engine pod (3 GiB).
   - Temporal: Cassandra, OpenSearch, history, matching, frontend and the internal worker share each node (`temporal/TEMPORAL.md` §1).
 - **Temporal on 6 nodes,** a resource variant (§2): 3 nodes run only Cassandra, and 3 run OpenSearch and the Temporal services, one of each kind per AZ. The budget per node and Temporal's configuration stay the same; only the values sized from the resources change (`temporal/TEMPORAL.md` §1). It runs every workload and test except S4.
 - **Standby server nodes** (S4 only): one per AZ, so every AZ ends with 2 server nodes and the 2-AZ replication rule holds (`WORKLOAD.md` §10). They hold no pods of the system until they join. The joining pods are sized as on the other server nodes and use the profile's disk. Leaders aren't pinned. DBOS doesn't run S4: all its writes go to one Postgres primary, and the open-source stack has no way to add write capacity on new nodes (`dbos/DBOS.md` §2.3).
@@ -106,16 +107,16 @@ All are Graviton4 (arm64). c8g.4xlarge and c8gd.4xlarge have 7.5 Gbps network ba
 
 These make the systems do the same job. They're part of the setup, not tuning.
 
-| Topic | Rule | Restate | Temporal | DBOS |
-|---|---|---|---|---|
-| Replication | Every acknowledged write exists in 2 AZs | `default-replication = "{zone: 2}"` | Cassandra RF 3 with LOCAL_QUORUM (Temporal's default) | Patroni quorum sync, `ANY 1` of 2 standbys, with `synchronous_mode_strict: true`. Patroni says strict mode is needed "to guarantee that each write is stored durably on at least two nodes" |
-| Durability | Replication makes a write durable. Where replication covers it, a write isn't fsynced before its ack (§5.1) | `log-server.rocksdb-disable-wal-fsync = true` | Cassandra's periodic commit log (its default) acks before fsync; OpenSearch translog `async` | `synchronous_commit = remote_write`: one standby has written the WAL to its OS. The primary still flushes, because Postgres has no safe way to skip that |
-| Retention | Completed executions are kept 24 h in every run, the S2 soak included (`WORKLOAD.md` §8). State is reset between runs | idempotency and journal retention 1 d (defaults) | namespace retention 1 d (the minimum) | Automatic retention needs Conductor; the open-source core deletes only on request (`DBOS.deleteWorkflows`). Runs are shorter than 24 h, and each starts with a fresh system database |
-| Admission limiters | Limiters that only protect a shared cluster are lifted | none by default | lifted (`temporal/TEMPORAL.md` §2) | none by default |
-| Licences | Only components free to self-host; no paid add-ons | | | no Conductor |
-| Storage | All durable state is on the profile's data disks (§3) | | | |
-| Security | TLS and auth off on the private network, the same for all | | | |
-| Observability | Metrics on, tracing off, the same for all. No per-request log lines in the app pods | SDK `RESTATE_LOGGING=WARN` | SDK defaults | SDK defaults |
+| Topic | Rule | Restate | Temporal | DBOS | durable-nats |
+|---|---|---|---|---|---|
+| Replication | Every acknowledged write exists in 2 AZs | `default-replication = "{zone: 2}"` | Cassandra RF 3 with LOCAL_QUORUM (Temporal's default) | Patroni quorum sync, `ANY 1` of 2 standbys, with `synchronous_mode_strict: true`. Patroni says strict mode is needed "to guarantee that each write is stored durably on at least two nodes" | `num_replicas: 3` on the stream and the KV bucket, 3 servers in 3 AZs: a quorum of 2 acknowledges |
+| Durability | Replication makes a write durable. Where replication covers it, a write isn't fsynced before its ack (§5.1) | `log-server.rocksdb-disable-wal-fsync = true` | Cassandra's periodic commit log (its default) acks before fsync; OpenSearch translog `async` | `synchronous_commit = remote_write`: one standby has written the WAL to its OS. The primary still flushes, because Postgres has no safe way to skip that | JetStream file store, default `sync_interval` (no per-write fsync); replication makes the write durable |
+| Retention | Completed executions are kept 24 h in every run, the S2 soak included (`WORKLOAD.md` §8). State is reset between runs | idempotency and journal retention 1 d (defaults) | namespace retention 1 d (the minimum) | Automatic retention needs Conductor; the open-source core deletes only on request (`DBOS.deleteWorkflows`). Runs are shorter than 24 h, and each starts with a fresh system database | no age or size limit on the stream or bucket; each run starts with a fresh stream and bucket |
+| Admission limiters | Limiters that only protect a shared cluster are lifted | none by default | lifted (`temporal/TEMPORAL.md` §2) | none by default | none by default |
+| Licences | Only components free to self-host; no paid add-ons | | | no Conductor |  |
+| Storage | All durable state is on the profile's data disks (§3) | | | |  |
+| Security | TLS and auth off on the private network, the same for all | | | |  |
+| Observability | Metrics on, tracing off, the same for all. No per-request log lines in the app pods | SDK `RESTATE_LOGGING=WARN` | SDK defaults | SDK defaults | SDK defaults |
 
 ### 5.1 Durability: what an acknowledgement means
 
@@ -126,8 +127,9 @@ These make the systems do the same job. They're part of the setup, not tuning.
 | Restate | 2 log servers in 2 AZs stored the record. The sequencer sends each record to all 3 log servers of the log's node set, one per AZ, so the third usually receives it too | 2–3 | none | every log server holding it crashes at OS level (power, kernel) before the data reaches disk |
 | Temporal (Cassandra) | 2 of 3 replicas wrote the commit log (LOCAL_QUORUM); the third receives it too | 2–3 | none; the commit log syncs every 10 s | every replica holding it crashes at OS level within that window |
 | DBOS (Postgres) | the primary flushed its WAL, and 1 of 2 standbys wrote it to its file system | 2 | on the primary | "both the primary and the standby crash and the database of the primary gets corrupted at the same time" (PostgreSQL docs) |
+| durable-nats (JetStream) | 2 of the 3 replicas of the stream accepted the message (R3 across 3 AZs); the third receives it too | 2–3 | none; the file store syncs on a timer (unchecked against the NATS docs) | every replica holding it crashes at OS level before the sync |
 
-The details and sources are in each system file: `restate/RESTATE.md` §2.2, `temporal/TEMPORAL.md` §2.2 and `dbos/DBOS.md` §2.2.
+The details and sources are in each system file: `restate/RESTATE.md` §2.2, `temporal/TEMPORAL.md` §2.2, `dbos/DBOS.md` §2.2 and `durable-nats/DURABLE_NATS.md` §2.2.
 
 ## 6. Conventions in the system files
 

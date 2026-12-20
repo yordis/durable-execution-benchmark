@@ -14,7 +14,7 @@ cluster_admin_principal_arns = []
 results_bucket          = "<results-bucket-name>"
 restate_snapshot_bucket = "<restate-snapshot-bucket-name>"
 
-# Systems under test: stack -> storage profile (local | ebs). Stacks: restate, dbos, temporal, temporal-6n.
+# Systems under test: stack -> storage profile (local | ebs). Stacks: restate, dbos, durable-nats, temporal, temporal-6n.
 # Empty: only the infra nodes run.
 stacks = {
   # restate = "local"

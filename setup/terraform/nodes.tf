@@ -13,10 +13,11 @@ locals {
   stack_server_pools = {
     restate       = ["restate"]
     dbos          = ["postgres"]
+    durable-nats  = ["durable-nats"]
     temporal      = ["temporal"]
     "temporal-6n" = ["temporal-cassandra", "temporal-services"]
   }
-  stack_system = { restate = "restate", dbos = "dbos", temporal = "temporal", "temporal-6n" = "temporal" }
+  stack_system = { restate = "restate", dbos = "dbos", durable-nats = "durable-nats", temporal = "temporal", "temporal-6n" = "temporal" }
 
   pools = merge(
     merge(concat([{}], [

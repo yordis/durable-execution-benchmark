@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"sync"
 	"testing"
+	"time"
 
 	"go.temporal.io/sdk/client"
 )
@@ -147,5 +148,55 @@ func TestAsyncValidation(t *testing.T) {
 		if err := c.validate(true); err != nil {
 			t.Errorf("--async with %s: %v", w, err)
 		}
+	}
+}
+
+func TestDurableNATSTarget(t *testing.T) {
+	rec := &recorder{code: http.StatusAccepted, body: `{"workflowID":"req-3"}`}
+	srv := httptest.NewServer(rec)
+	defer srv.Close()
+	tg, err := newDurableNATSTarget(context.Background(), &Config{DurableNATSURL: srv.URL + "/", Workload: W4, Async: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The async paths are the DBOS app's.
+	for workload, want := range map[string]string{W4: "/w/fanoutRemoteTimed/start", W1b: "/w/seqTimed/10/start"} {
+		if err := tg.Do(context.Background(), workload, &Op{ID: "req-3", N: 10}); err != nil {
+			t.Fatal(err)
+		}
+		rec.mu.Lock()
+		got := rec.paths[len(rec.paths)-1]
+		rec.mu.Unlock()
+		if got != want {
+			t.Errorf("%s: path %q, want %q", workload, got, want)
+		}
+	}
+	// A1 is unsupported: a permanent error, and no request reaches the app.
+	rec.mu.Lock()
+	n := len(rec.paths)
+	rec.mu.Unlock()
+	oe := classify(context.Background(), tg.Do(context.Background(), A1, &Op{ID: "req-3", Entity: "e-1"}))
+	if oe == nil || oe.Retryable {
+		t.Fatalf("A1: got %v, want a permanent error", oe)
+	}
+	rec.mu.Lock()
+	defer rec.mu.Unlock()
+	if len(rec.paths) != n {
+		t.Errorf("A1 sent a request: %v", rec.paths[n:])
+	}
+}
+
+func TestDurableNATSConfig(t *testing.T) {
+	c := &Config{System: "durable-nats", Workload: A1, RatesRaw: "100", Warmup: time.Second, Duration: time.Second,
+		Arrivals: "poisson", MaxBackoff: time.Second}
+	if err := c.validate(true); err == nil {
+		t.Error("A1 on durable-nats passed validation")
+	}
+	c.Workload = W1a
+	if err := c.validate(true); err != nil {
+		t.Errorf("W1a on durable-nats: %v", err)
+	}
+	if err := preload(context.Background(), c); err == nil {
+		t.Error("preload on durable-nats succeeded")
 	}
 }

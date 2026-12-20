@@ -1,6 +1,6 @@
-# Durable execution benchmark: Restate, Temporal, DBOS
+# Durable execution benchmark: Restate, Temporal, DBOS, durable-nats
 
-A benchmark of three self-hosted durable execution systems: Restate, Temporal on Cassandra, and DBOS on PostgreSQL with Patroni.
+A benchmark of four self-hosted durable execution systems: Restate, Temporal on Cassandra, DBOS on PostgreSQL with Patroni, and durable-nats on NATS JetStream.
 - **Placement:** each system runs on the same hardware in AWS, spread over 3 availability zones, with every acknowledged write replicated to a second zone.
 - **Measurements:** max throughput and latency at low, high and max load. Behaviour under overload, scale-out and the failure of an app container or a whole zone.
 
@@ -65,6 +65,7 @@ Failed requests (not accepted within 60 s, or never finished) and the completion
    - Restate;
    - Temporal, with Cassandra and OpenSearch;
    - DBOS Transact, with PostgreSQL and Patroni;
+   - durable-nats, with NATS JetStream;
    - the Kubernetes add-ons.
 
    No managed cloud offering or paid add-on is used (for example, no DBOS Conductor; `SETUP.md` §5).
@@ -106,6 +107,7 @@ Failed requests (not accepted within 60 s, or never finished) and the completion
 | Restate | Restate 1.8.2-rc.1 (release image), 3 nodes, operator 3.2 | TypeScript, `@restatedev/restate-sdk` 1.19.0 |
 | Temporal | Temporal 1.32.2 on Cassandra 5.0.9, OpenSearch 2.19 for visibility. 3 nodes, and 6 nodes as a resource variant | TypeScript, Temporal TS SDK 1.25 |
 | DBOS | DBOS Transact TS 5.7 on PostgreSQL 18 with Patroni 4.1, 3 nodes | TypeScript, DBOS Transact TS 5.7 |
+| durable-nats | durable-nats 0.1.0 (built from source) on NATS 2.14 JetStream, 3 nodes. No A1 or S4 | TypeScript, `@durable-nats/sdk` 0.1.0 |
 
 Hardware (`SETUP.md` §1, §4), in 3 AZs, every system on its own nodes in one EKS cluster:
 - **Servers:** 3 nodes per system, one per AZ, 16 vCPU and 32 GiB each: c8gd.4xlarge with local NVMe on `local`, c8g.4xlarge with gp3 volumes on `ebs`.
@@ -123,7 +125,7 @@ Hardware (`SETUP.md` §1, §4), in 3 AZs, every system on its own nodes in one E
 | `SETUP.md` | Topology rules, nodes, storage profiles, run mode, parity rules, conventions of the system files, cost |
 | `RESULTS.md` | The latest results |
 
-**One directory per system,** `restate/`, `temporal/` and `dbos/`, each with the same layout:
+**One directory per system,** `restate/`, `temporal/`, `dbos/` and `durable-nats/`, each with the same layout:
 
 | Path | Contents |
 |---|---|
@@ -133,13 +135,13 @@ Hardware (`SETUP.md` §1, §4), in 3 AZs, every system on its own nodes in one E
 | `setup/` | Deployment scripts and manifests (`<system>.sh`); for Restate also the server build from source |
 | `env/` | Example env files for the run orchestrator, one per stack and storage profile |
 
-`src/bench.ts` is identical in the three apps: the step (in-process, 128 bytes, counted in `bench_step_executions_total`) and the metrics endpoint.
+`src/bench.ts` is identical in the four apps: the step (in-process, 128 bytes, counted in `bench_step_executions_total`) and the metrics endpoint.
 
 **Shared code:**
 
 | Path | Contents |
 |---|---|
-| `loadgen/` | The load generator, in Go. It drives every workload open loop against each system (`target_restate.go`, `target_temporal.go`, `target_dbos.go`), runs the A1 preload and check, and merges the results |
+| `loadgen/` | The load generator, in Go. It drives every workload open loop against each system (`target_restate.go`, `target_temporal.go`, `target_dbos.go`, `target_durable_nats.go`), runs the A1 preload and check, and merges the results |
 | `setup/` | Terraform for the AWS infrastructure, cluster add-ons, image builds, the run orchestrator, the fault agent and the harness image |
 
 ## Running it

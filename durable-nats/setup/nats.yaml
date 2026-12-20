@@ -1,0 +1,157 @@
+# The NATS JetStream cluster of durable-nats (DURABLE_NATS.md §1, SETUP.md §4): a StatefulSet of 3 servers, one per AZ,
+# on the stack's server nodes (pool durable-nats), file storage on ${STORAGE_CLASS}. Streams, bucket and consumers are
+# created by durable-nats.sh (bootstrap), not here: they need 3 replicas, which the engine's own bootstrap doesn't set.
+# durable-nats.sh fills in ${NATS_IMAGE}, ${NATS_BOX_IMAGE}, ${STORAGE_CLASS}, ${DATA_VOLUME_SIZE} and ${NATS_CPU}.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: durable-nats
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: nats-config
+  namespace: durable-nats
+data:
+  nats.conf: |
+    port: 4222
+    http: 8222
+    jetstream {
+      store_dir: /data/jetstream
+    }
+    cluster {
+      name: durable-nats
+      port: 6222
+      routes: [
+        nats://nats-0.nats-headless.durable-nats.svc.cluster.local:6222
+        nats://nats-1.nats-headless.durable-nats.svc.cluster.local:6222
+        nats://nats-2.nats-headless.durable-nats.svc.cluster.local:6222
+      ]
+    }
+---
+# Pod addresses for the cluster routes, published before the pods are ready so the cluster can form
+apiVersion: v1
+kind: Service
+metadata:
+  name: nats-headless
+  namespace: durable-nats
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector: { app: nats }
+  ports:
+    - { name: cluster, port: 6222 }
+    - { name: client, port: 4222 }
+    - { name: monitor, port: 8222 }
+---
+# Clients: the engine's connect-serve pods and nats-box
+apiVersion: v1
+kind: Service
+metadata:
+  name: nats
+  namespace: durable-nats
+spec:
+  selector: { app: nats }
+  ports:
+    - { name: client, port: 4222 }
+    - { name: monitor, port: 8222 }
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: nats
+  namespace: durable-nats
+spec:
+  serviceName: nats-headless
+  replicas: 3
+  podManagementPolicy: Parallel
+  selector:
+    matchLabels: { app: nats }
+  template:
+    metadata:
+      labels:
+        app: nats
+    spec:
+      nodeSelector: { bench/pool: durable-nats }
+      tolerations:
+        - { key: bench/pool, operator: Equal, value: durable-nats, effect: NoSchedule }
+      # one server per AZ (SETUP.md §1, rule 1); the pods of one stack can't share a node
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: DoNotSchedule
+          labelSelector:
+            matchLabels: { app: nats }
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: DoNotSchedule
+          labelSelector:
+            matchLabels: { app: nats }
+      terminationGracePeriodSeconds: 120
+      containers:
+        - name: nats
+          image: ${NATS_IMAGE}
+          args: ["--config", "/etc/nats/nats.conf", "--name", "$(POD_NAME)"]
+          env:
+            - name: POD_NAME
+              valueFrom: { fieldRef: { fieldPath: metadata.name } }
+          ports:
+            - { name: client, containerPort: 4222 }
+            - { name: cluster, containerPort: 6222 }
+            - { name: monitor, containerPort: 8222 }
+          # a server is ready when JetStream is enabled on it; /healthz without the option also waits for its
+          # streams and consumers to be current, which a restarted server reaches only after it has caught up
+          readinessProbe:
+            httpGet: { path: "/healthz?js-enabled-only=true", port: monitor }
+            periodSeconds: 5
+          startupProbe:
+            httpGet: { path: "/healthz?js-enabled-only=true", port: monitor }
+            periodSeconds: 5
+            failureThreshold: 120
+          # the memory budget of a server node is 27 GiB (SETUP.md §4): 24 GiB here, 3 GiB for connect-serve
+          resources:
+            requests: { cpu: "${NATS_CPU}", memory: 24Gi }
+            limits: { memory: 24Gi }
+          volumeMounts:
+            - { name: config, mountPath: /etc/nats }
+            - { name: data, mountPath: /data }
+      volumes:
+        - name: config
+          configMap: { name: nats-config }
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: [ReadWriteOnce]
+        storageClassName: ${STORAGE_CLASS}
+        resources:
+          requests: { storage: "${DATA_VOLUME_SIZE}" }
+---
+# The NATS CLI, for the bootstrap, the checks and the idle signal (durable-nats.sh). Idle; it runs on the server nodes
+# so that the stack's pools hold only the stack's pods.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: nats-box
+  namespace: durable-nats
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: nats-box }
+  template:
+    metadata:
+      labels:
+        app: nats-box
+    spec:
+      nodeSelector: { bench/pool: durable-nats }
+      tolerations:
+        - { key: bench/pool, operator: Equal, value: durable-nats, effect: NoSchedule }
+      containers:
+        - name: nats-box
+          image: ${NATS_BOX_IMAGE}
+          command: ["sleep", "infinity"]
+          env:
+            - { name: NATS_URL, value: "nats://nats.durable-nats.svc.cluster.local:4222" }
+          resources:
+            requests: { cpu: 50m, memory: 128Mi }
+            limits: { memory: 512Mi }
